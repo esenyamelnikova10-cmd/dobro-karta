@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Добро.Карта — Карта Коломны</title>
+
+<!-- Подключение Leaflet -->
+<link rel="stylesheet"
+href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+<style>
+* {
+box-sizing: border-box;
+margin: 0;
+padding: 0;
+font-family: 'Segoe UI', Arial, sans-serif;
+}
+
+body {
+background-color: #F5F3E9;
+color: #2c382f;
+padding: 20px 10px;
+}
+
+.card {
+max-width: 1200px;
+margin: 0 auto;
+background: #fff;
+border-radius: 70px;
+padding: 30px;
+border: 5px solid #E7EBDD;
+}
+
+/* Меню */
+
+.menu {
+display: flex;
+justify-content: space-around;
+margin-bottom: 20px;
+border-bottom: 1px solid #E7EBDD;
+padding-bottom: 10px;
+flex-wrap: wrap;
+gap: 10px;
+}
+
+.menu a {
+color: #477653;
+text-decoration: none;
+font-weight: bold;
+font-size: 20px;
+}
+
+.menu a.active {
+color: #E8A36F;
+text-decoration: underline;
+}
+
+/* Заголовок */
+
+h2 {
+font-size: 25px;
+color: #1e3a24;
+margin-bottom: 15px;
+}
+
+/* Карта */
+
+#map {
+width: 100%;
+height: 450px;
+border: 1px solid #E7EBDD;
+border-radius: 14px;
+margin-bottom: 20px;
+}
+
+/* Объявление */
+
+.form-box {
+background-color: #E7EBDD;
+padding: 20px;
+border-radius: 15px;
+margin-bottom: 20px;
+}
+
+.form-box h3 {
+font-size: 22px;
+color: #477653;
+margin-bottom: 15px;
+}
+
+input, textarea {
+width: 100%;
+padding: 12px;
+border: 1px solid #c2ceb9;
+border-radius: 10px;
+margin-bottom: 12px;
+font-size: 16px;
+}
+
+textarea {
+resize: vertical;
+}
+
+.btn-peach {
+background-color: #E8A36F;
+color: #fff;
+border: none;
+padding: 13px;
+border-radius: 10px;
+width: 100%;
+font-weight: bold;
+font-size: 17px;
+cursor: pointer;
+}
+
+.btn-peach:hover {
+ background-color: #d78e58;
+}
+
+#message {
+color: #477653;
+margin-top: 12px;
+font-size: 16px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="card">
+
+<div class="menu">
+<a href="1index.html">Главная</a>
+<a href="2index.html" class="active">Карта животных</a>
+<a href="3index.html">Как помочь?</a>
+</div>
+
+<h2>📍 Интерактивная карта Коломны</h2>
+
+<p style="margin-bottom: 15px;">
+Нажмите на карту, чтобы выбрать место, где вы увидели животное.
+</p>
+
+<!-- Интерактивная карта -->
+<div id="map"></div>
+
+<!-- Форма сообщения -->
+<div class="form-box">
+
+<h3>🐾 Сообщить о находке</h3>
+
+<form id="animalForm">
+
+<input
+type="text"
+id="animal"
+placeholder="Какое животное? Например, кошка"
+required>
+
+<textarea
+id="description"
+rows="3"
+placeholder="Опишите животное: окрас, размер, состояние"
+required></textarea>
+
+<input
+type="text"
+id="address"
+placeholder="Улица или район">
+
+<button type="submit" class="btn-peach">
+Опубликовать сообщение →
+</button>
+
+</form>
+
+<p id="message"></p>
+
+</div>
+</div>
+
+<!-- Подключение JavaScript-библиотеки -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+
+// Ссылка на Google Таблицу
+<script>
+const API_URL = "https://script.google.com/macros/s/AKfycbx3G6xi0Dgcv0QwYO1l3D3-iN4Qxzspg0PUV1c40r5FFIl9mySe_L71rgDkDXBGte1G/exec";
+
+// Создаём карту Коломны
+let map = L.map('map').setView([55.09, 38.78], 13);
+
+// Подложка карты
+L.tileLayer(
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+    {
+        attribution: 'Tiles © Esri'
+    }
+).addTo(map);
+
+// Переменные
+let selectedLat = null;
+let selectedLng = null;
+let selectedMarker = null;
+let markers = {};
+let requestNumber = 0;
+
+// Получаем ключи удаления из браузера
+function getTokens() {
+    try {
+        return JSON.parse(
+            localStorage.getItem('animalDeleteTokens') || '{}'
+        );
+    } catch (e) {
+        return {};
+    }
+}
+
+// Сохраняем ключ удаления
+function saveToken(id, token) {
+    let tokens = getTokens();
+    tokens[id] = token;
+    localStorage.setItem(
+        'animalDeleteTokens',
+        JSON.stringify(tokens)
+    );
+}
+
+// Удаляем ключ из браузера
+function removeToken(id) {
+    let tokens = getTokens();
+    delete tokens[id];
+    localStorage.setItem(
+        'animalDeleteTokens',
+        JSON.stringify(tokens)
+    );
+}
+
+// Отправляем запрос Google Apps Script
+function apiRequest(params, callback) {
+    let callbackName = 'googleCallback' + (++requestNumber);
+    let script = document.createElement('script');
+
+    params.callback = callbackName;
+
+    window[callbackName] = function(data) {
+        delete window[callbackName];
+        script.remove();
+        callback(data);
+    };
+
+    script.onerror = function() {
+        delete window[callbackName];
+        script.remove();
+        alert('Не удалось подключиться к серверу. Проверьте интернет.');
+    };
+
+    script.src = API_URL + '?' +
+        new URLSearchParams(params).toString();
+
+    document.body.appendChild(script);
+}
+
+// Выбираем место на карте
+map.on('click', function(e) {
+    selectedLat = e.latlng.lat;
+    selectedLng = e.latlng.lng;
+
+    if (selectedMarker) {
+        map.removeLayer(selectedMarker);
+    }
+
+    selectedMarker = L.marker(e.latlng).addTo(map);
+    selectedMarker.bindPopup('Вы выбрали это место').openPopup();
+
+    document.getElementById('message').textContent =
+        'Место выбрано. Теперь заполните форму.';
+});
+
+// Создаём метку животного
+function addMarker(report) {
+    let marker = L.marker([report.lat, report.lng]).addTo(map);
+
+    let content = document.createElement('div');
+
+    let title = document.createElement('strong');
+    title.textContent = report.animal || 'Животное';
+    content.appendChild(title);
+
+    let description = document.createElement('p');
+    description.textContent = report.description || '';
+    content.appendChild(description);
+
+    if (report.address) {
+        let address = document.createElement('p');
+        address.textContent = 'Адрес: ' + report.address;
+        content.appendChild(address);
+    }
+
+    // Кнопка удаления доступна только автору в его браузере
+    let tokens = getTokens();
+
+    if (tokens[report.id]) {
+        let deleteButton = document.createElement('button');
+        deleteButton.textContent = 'Удалить мою метку';
+        deleteButton.style.marginTop = '8px';
+        deleteButton.style.padding = '7px';
+        deleteButton.style.cursor = 'pointer';
+
+        deleteButton.onclick = function() {
+            if (!confirm('Удалить эту метку?')) return;
+
+            apiRequest({
+                action: 'delete',
+                id: report.id,
+                token: tokens[report.id]
+            }, function(result) {
+                if (result.success) {
+                    removeToken(report.id);
+                    map.removeLayer(marker);
+                    delete markers[report.id];
+                    alert('Метка удалена.');
+                } else {
+                    alert('Не удалось удалить метку.');
+                }
+            });
+        };
+
+        content.appendChild(deleteButton);
+    }
+
+    marker.bindPopup(content);
+markers[report.id] = marker;
+}
+
+// Загружаем все метки
+function loadReports() {
+    apiRequest({ action: 'list' }, function(result) {
+        if (!result.success) {
+            console.log('Ошибка загрузки меток');
+            return;
+        }
+
+        // Удаляем старые метки перед обновлением
+        Object.values(markers).forEach(function(marker) {
+            map.removeLayer(marker);
+        });
+
+        markers = {};
+
+        result.reports.forEach(function(report) {
+            if (
+                Number.isFinite(Number(report.lat)) &&
+                Number.isFinite(Number(report.lng))
+            ) {
+                addMarker(report);
+            }
+        });
+    });
+}
+
+// Отправляем новое сообщение
+document.getElementById('animalForm').addEventListener(
+    'submit',
+    function(e) {
+        e.preventDefault();
+
+        let animal = document.getElementById('animal').value.trim();
+        let description = document.getElementById('description').value.trim();
+        let address = document.getElementById('address').value.trim();
+
+        if (!animal || !description) {
+            alert('Заполните обязательные поля.');
+            return;
+        }
+
+        if (selectedLat === null || selectedLng === null) {
+            alert('Сначала нажмите на карте и выберите место.');
+            return;
+        }
+
+        let submitButton = this.querySelector('button[type="submit"]');
+        submitButton.disabled = true;
+        submitButton.textContent = 'Публикация...';
+
+        apiRequest({
+            action: 'add',
+            animal: animal,
+            description: description,
+            address: address,
+            lat: selectedLat,
+            lng: selectedLng,
+            author: 'Посетитель'
+        }, function(result) {
+            submitButton.disabled = false;
+            submitButton.textContent = 'Опубликовать сообщение →';
+
+            if (!result.success) {
+                alert('Не удалось опубликовать сообщение.');
+                return;
+            }
+
+            saveToken(result.id, result.token);
+
+            if (selectedMarker) {
+                map.removeLayer(selectedMarker);
+                selectedMarker = null;
+            }
+
+            selectedLat = null;
+            selectedLng = null;
+
+            document.getElementById('animalForm').reset();
+
+            document.getElementById('message').textContent =
+                'Сообщение опубликовано! Спасибо за помощь животным ❤️';
+
+            loadReports();
+        });
+    }
+);
+
+// Загружаем метки при открытии страницы
+loadReports();
+
+// Обновляем карту каждые 30 секунд
+setInterval(loadReports, 30000);
+
+// Исправляем размеры карты после загрузки страницы
+setTimeout(function() {
+    map.invalidateSize();
+}, 500);
+</script>
+</body>
+</html>
